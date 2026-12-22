@@ -14,7 +14,7 @@ apps = {
     "whatsapp": {"open": "whatsapp:", "close": "WhatsApp.Root.exe"},
     "potplayer": {"open": "PotPlayerMini64.exe", "close": "PotPlayerMini64.exe"},
     "mongodb": {
-        "open": "C:\\Users\\ASUS\\AppData\\Local\\MongoDBCompass\\MongoDBCompass.exe", 
+        "open": "%LOCALAPPDATA%\\MongoDBCompass\\MongoDBCompass.exe", 
         "close": "MongoDBCompass.exe"
     },
     "vlc": {"open": "vlc:", "close": "vlc.exe"},

@@ -1,100 +1,149 @@
-import webbrowser
-import subprocess
 import os
-import requests
-import pyautogui # Required for typing
+import subprocess
+import time
+import webbrowser
 from datetime import datetime
-from data.musicData import songs
+from urllib.parse import quote_plus
+
 from data.appData import apps
+from data.musicData import songs
 
-def handle_open(command, isAlexa, response_queue):
-    original_name = command.replace("open", "").strip().lower()
-    lookup_name = original_name.replace(" ", "")
-    
-    if original_name == "":
-        response_queue.put({"text": "What should I open?", "isAlexa": isAlexa, "micAccess": False})
+
+def say(response_queue, text, isAlexa, interruptible=False):
+    """Queue a spoken reply. `interruptible` keeps the mic open for "stop"."""
+    response_queue.put({"text": text, "isAlexa": isAlexa, "micAccess": interruptible})
+
+
+def _google(query):
+    webbrowser.open(f"https://www.google.com/search?q={quote_plus(query)}")
+
+
+def handle_open(name, isAlexa, response_queue):
+    if not name:
+        say(response_queue, "What should I open?", isAlexa)
         return
 
-    if lookup_name in apps:
-        open_cmd = apps[lookup_name]["open"]
-        response_queue.put({"text": f"Opening {original_name}", "isAlexa": isAlexa, "micAccess": False})
-        try:
-            subprocess.Popen(f"start {open_cmd}", shell=True)
-        except Exception:
-            webbrowser.open(f"https://www.{lookup_name}.com")
+    app = apps.get(name.replace(" ", ""))
+    if not app:
+        # Never guess a domain from speech: it could belong to anyone.
+        say(response_queue, f"I don't know {name}. Searching for it.", isAlexa)
+        _google(name)
         return
-    
-    webbrowser.open(f"https://www.{lookup_name}.com")
 
-def handle_close(command, isAlexa, response_queue):
-    original_name = command.replace("close", "").strip().lower()
-    lookup_name = original_name.replace(" ", "")
+    say(response_queue, f"Opening {name}", isAlexa)
+    # The target comes from our own list, never from speech.
+    target = os.path.expandvars(app["open"])
+    subprocess.Popen(f'start "" "{target}"', shell=True)
 
-    if lookup_name in apps:
-        process_name = apps[lookup_name]["close"]
-        response_queue.put({"text": f"Closing {original_name}", "isAlexa": isAlexa, "micAccess": False})
-        subprocess.Popen(["taskkill", "/F", "/IM", process_name], shell=True)
+
+def handle_close(name, isAlexa, response_queue):
+    app = apps.get(name.replace(" ", ""))
+    if not app:
+        say(response_queue, f"I couldn't find {name or 'that'} in my list.", isAlexa)
+        return
+
+    process_name = app["close"]
+    if process_name.lower() == "explorer.exe":
+        # Killing explorer.exe would remove the taskbar, so close its windows only.
+        args = ["powershell", "-NoProfile", "-Command",
+                "(New-Object -ComObject Shell.Application).Windows() | ForEach-Object { $_.Quit() }"]
     else:
-        response_queue.put({"text": f"I couldn't find {original_name} in my list.", "isAlexa": isAlexa, "micAccess": False})
+        # No /F: the app gets a chance to ask about unsaved work.
+        args = ["taskkill", "/IM", process_name]
 
-def handle_play(command, isAlexa, response_queue):
-    original_name = command.replace("play", "").strip().lower()
-    lookup_name = original_name.replace(" ", "")
+    try:
+        closed = subprocess.run(args, capture_output=True, timeout=10).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        closed = False
+    say(response_queue, f"Closing {name}" if closed else f"I couldn't close {name}.", isAlexa)
 
-    if lookup_name in songs:
-        response_queue.put({"text": f"Playing {original_name}", "isAlexa": isAlexa, "micAccess": False})
-        webbrowser.open(songs[lookup_name])
+
+def handle_play(name, isAlexa, response_queue):
+    if not name:
+        say(response_queue, "What should I play?", isAlexa)
+        return
+
+    url = songs.get(name.replace(" ", ""))
+    if url:
+        say(response_queue, f"Playing {name}", isAlexa)
+        webbrowser.open(url)
     else:
-        response_queue.put({"text": f"Searching for {original_name} on YouTube", "isAlexa": isAlexa, "micAccess": False})
-        webbrowser.open(f"https://www.youtube.com/results?search_query={original_name}")
+        say(response_queue, f"Searching for {name} on YouTube", isAlexa)
+        webbrowser.open(f"https://www.youtube.com/results?search_query={quote_plus(name)}")
 
-def handle_system(command, isAlexa, response_queue):
-    if "sleep" in command:
-        response_queue.put({"text": "Sleeping the computer", "isAlexa": isAlexa, "micAccess": False})
-        subprocess.Popen(["powershell","-Command","Start-Sleep -Milliseconds 300; rundll32.exe powrprof.dll,SetSuspendState 0,1,0"])
-    elif "restart" in command:
-        response_queue.put({"text": "Restarting the computer", "isAlexa": isAlexa, "micAccess": False})
-        subprocess.Popen(["powershell","-Command","Restart-Computer -Force"])
-    elif "shutdown" in command:
-        response_queue.put({"text": "Shutting down the computer", "isAlexa": isAlexa, "micAccess": False})
-        subprocess.Popen(["powershell","-Command","Stop-Computer -Force"])
-    elif "hibernate" in command:
-        response_queue.put({"text": "Hibernating the computer", "isAlexa": isAlexa, "micAccess": False})
-        subprocess.Popen(["powershell","-Command","shutdown /h"])
-    elif "lock" in command:
-        response_queue.put({"text": "Locking the computer", "isAlexa": isAlexa, "micAccess": False})
-        subprocess.Popen(["powershell","-Command","rundll32.exe user32.dll,LockWorkStation"])
 
-def handle_news(command, isAlexa, response_queue):
+def handle_search(query, isAlexa, response_queue):
+    if not query:
+        say(response_queue, "Please specify what to search for.", isAlexa)
+        return
+    say(response_queue, f"Searching for {query}", isAlexa)
+    _google(query)
+
+
+POWER_ACTIONS = {
+    "sleep": ("Sleeping the computer",
+              "Start-Sleep -Milliseconds 300; rundll32.exe powrprof.dll,SetSuspendState 0,1,0"),
+    "restart": ("Restarting the computer", "Restart-Computer -Force"),
+    "shutdown": ("Shutting down the computer", "Stop-Computer -Force"),
+    "hibernate": ("Hibernating the computer", "shutdown /h"),
+    "lock": ("Locking the computer", "rundll32.exe user32.dll,LockWorkStation"),
+}
+
+
+def handle_system(action, isAlexa, response_queue):
+    message, script = POWER_ACTIONS[action]
+    say(response_queue, message, isAlexa)
+    subprocess.Popen(["powershell", "-NoProfile", "-Command", script])
+
+
+def handle_news(isAlexa, response_queue):
     api_key = os.getenv("NEWS_API_KEY")
     if not api_key:
-        response_queue.put({"text": "API key not configured.", "isAlexa": isAlexa, "micAccess": False})
+        say(response_queue, "API key not configured.", isAlexa)
         return
     try:
-        res = requests.get(f"https://newsdata.io/api/1/latest?apikey={api_key}&q=technology", timeout=5)
-        if res.status_code == 200:
-            data = res.json()
-            if data.get("status") == "success":
-                for article in data.get("results", [])[:5]:
-                    response_queue.put({"text": article["title"], "isAlexa": isAlexa, "micAccess":True})
-    except:
-        response_queue.put({"text": "Failed to fetch news.", "isAlexa": isAlexa, "micAccess": False})
+        import requests
 
-def handle_search(command, isAlexa, response_queue):
-    query = command.replace("search", "").strip()
-    if query =="":
-        response_queue.put({"text": "Please specify what to search for.", "isAlexa": isAlexa,"micAccess": False})
+        res = requests.get("https://newsdata.io/api/1/latest",
+                           params={"apikey": api_key, "q": "technology"}, timeout=5)
+        res.raise_for_status()
+        data = res.json()
+        if data.get("status") != "success":
+            raise ValueError("unsuccessful response")
+        titles = [a["title"] for a in data.get("results", [])[:5] if a.get("title")]
+    except Exception as e:
+        # Log the type only: the message can contain the URL with the API key.
+        print(f"News request failed: {type(e).__name__}")
+        say(response_queue, "Failed to fetch news.", isAlexa)
         return
-    response_queue.put({"text": f"Searching for {query}", "isAlexa": isAlexa,"micAccess": False})
-    webbrowser.open(f"https://www.google.com/search?q={query}")
 
-def handle_time(command, isAlexa, response_queue):
-    now = datetime.now().strftime("%H:%M:%S")
-    response_queue.put({"text": f"The current time is {now}", "isAlexa": isAlexa,"micAccess": False})
+    if not titles:
+        say(response_queue, "I found no news right now.", isAlexa)
+    for title in titles:
+        say(response_queue, title, isAlexa, interruptible=True)
 
-# --- NEW WRITING LOGIC ---
+
+def handle_time(isAlexa, response_queue):
+    now = datetime.now().strftime("%H:%M")
+    say(response_queue, f"The current time is {now}", isAlexa)
+
+
 def handle_write(text, isAlexa, response_queue):
-    """Types the provided text using the keyboard."""
-    if text.strip():
-        # Adds a space after each phrase for natural writing
-        pyautogui.typewrite(text + " ")
+    """Types the dictated text into the focused window."""
+    if not text.strip():
+        return
+    import pyautogui  # imported lazily: needs a desktop session
+
+    text += " "
+    if text.isascii():
+        pyautogui.typewrite(text)
+        return
+
+    # typewrite() silently drops non-ASCII characters, so paste instead.
+    import pyperclip
+
+    previous = pyperclip.paste()
+    pyperclip.copy(text)
+    pyautogui.hotkey("ctrl", "v")
+    time.sleep(0.2)  # let the target app read the clipboard before restoring it
+    pyperclip.copy(previous)
