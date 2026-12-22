@@ -28,15 +28,15 @@ def speak(text, interrupt_event, isAlexa=False):
 
         # Non-blocking speech loop
         engine.startLoop(False)
+        try:
+            while engine.isBusy():
+                if interrupt_event.is_set():
+                    engine.stop()   # interrupt immediately
+                    break
+                engine.iterate()
+                time.sleep(0.01)   # prevents CPU spike
+        finally:
+            engine.endLoop()  # otherwise every later startLoop() fails
 
-        while engine.isBusy():
-            if interrupt_event.is_set():
-                engine.stop()   # interrupt immediately
-                break
-            engine.iterate()
-            time.sleep(0.01)   # prevents CPU spike
-
-        engine.endLoop()
-
-    except Exception:
-        pass
+    except Exception as e:
+        print(f"Speech failed: {e!r}")

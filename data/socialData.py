@@ -1,4 +1,5 @@
 import random
+import re
 
 # ==========================================
 # RESPONSE POOLS (5-10 Alternatives Each)
@@ -133,74 +134,76 @@ POOL_COMPETITION = [
 
 social_responses = {
     # Presentation Triggers
-    "greettheaudience": POOL_GREET_AUDIENCE,
-    "greetaudience": POOL_GREET_AUDIENCE,
-    "greetthem": POOL_GREET_AUDIENCE,
-    "greattheaudience": POOL_GREET_AUDIENCE,
-    "greataudience": POOL_GREET_AUDIENCE,
-    "greatthem": POOL_GREET_AUDIENCE,
+    "greet the audience": POOL_GREET_AUDIENCE,
+    "greet audience": POOL_GREET_AUDIENCE,
+    "greet them": POOL_GREET_AUDIENCE,
+    "great the audience": POOL_GREET_AUDIENCE,
+    "great audience": POOL_GREET_AUDIENCE,
+    "great them": POOL_GREET_AUDIENCE,
     
-    "introduceyourself": POOL_INTRODUCE,
+    "introduce yourself": POOL_INTRODUCE,
     "introduce": POOL_INTRODUCE,
-    "aboutyourself": POOL_INTRODUCE,
-    "tellthem": POOL_INTRODUCE,
+    "about yourself": POOL_INTRODUCE,
+    "tell them": POOL_INTRODUCE,
 
     # Emotional State Triggers
-    "iamgood": POOL_IAM_GOOD,
-    "iamfine": POOL_IAM_GOOD,
-    "iamgreat": POOL_IAM_GOOD,
-    "iamdoingwell": POOL_IAM_GOOD,
-    "iamhappy": POOL_IAM_GOOD,
+    "i am good": POOL_IAM_GOOD,
+    "i am fine": POOL_IAM_GOOD,
+    "i am great": POOL_IAM_GOOD,
+    "i am doing well": POOL_IAM_GOOD,
+    "i am happy": POOL_IAM_GOOD,
     
-    "iamsad": POOL_IAM_SAD,
-    "iamnotgood": POOL_IAM_SAD,
-    "iamfeelingdown": POOL_IAM_SAD,
-    "iamnothappy": POOL_IAM_SAD,
+    "i am sad": POOL_IAM_SAD,
+    "i am not good": POOL_IAM_SAD,
+    "i am feeling down": POOL_IAM_SAD,
+    "i am not happy": POOL_IAM_SAD,
     
-    "iamtired": POOL_IAM_TIRED,
-    "iamfeelinglazy": POOL_IAM_TIRED,
-    "iamfeelingexhausted": POOL_IAM_TIRED,
-    "iamfeelingtired": POOL_IAM_TIRED,
+    "i am tired": POOL_IAM_TIRED,
+    "i am feeling lazy": POOL_IAM_TIRED,
+    "i am feeling exhausted": POOL_IAM_TIRED,
+    "i am feeling tired": POOL_IAM_TIRED,
 
 
-    "whatcanwedo": POOL_CAPABILITIES,
-    "whatcanyoudo": POOL_CAPABILITIES,
-    "whatcanudo": POOL_CAPABILITIES,
+    "what can we do": POOL_CAPABILITIES,
+    "what can you do": POOL_CAPABILITIES,
+    "what can u do": POOL_CAPABILITIES,
     "capability": POOL_CAPABILITIES,
-    "cando": POOL_CAPABILITIES,
+    "capabilities": POOL_CAPABILITIES,
+    "can do": POOL_CAPABILITIES,
 
     "advice": POOL_ADVICE,
     "student": POOL_ADVICE,
-    "anyadvice": POOL_ADVICE,
+    "students": POOL_ADVICE,
+    "any advice": POOL_ADVICE,
 
     #Comparison
-    "areyoubetterthanchatgpt": POOL_COMPETITION,
-    "areyoubetterthangpt": POOL_COMPETITION,
+    "are you better than chatgpt": POOL_COMPETITION,
+    "are you better than gpt": POOL_COMPETITION,
     "comparison": POOL_COMPETITION,
     "gpt": POOL_COMPETITION,
+    "chatgpt": POOL_COMPETITION,
 
     # Casual Triggers
-    "howareyou": POOL_HOW_ARE_YOU,
-    "howdoyoufeel": POOL_HOW_ARE_YOU,
-    "howsitgoing": POOL_HOW_ARE_YOU,
+    "how are you": POOL_HOW_ARE_YOU,
+    "how do you feel": POOL_HOW_ARE_YOU,
+    "hows it going": POOL_HOW_ARE_YOU,
 
     "hello": POOL_GREETINGS,
     "hi": POOL_GREETINGS,
     "hey": POOL_GREETINGS,
     "hay": POOL_GREETINGS,
 
-    "tellmeajoke": POOL_JOKES,
-    "tellusajoke": POOL_JOKES,
+    "tell me a joke": POOL_JOKES,
+    "tell us a joke": POOL_JOKES,
     "joke": POOL_JOKES,
 
-    "singasong": POOL_SINGING,
+    "sing a song": POOL_SINGING,
     "sing": POOL_SINGING,
 
-    "whoisyourdeveloper": POOL_DEVELOPER,
-    "whoisyourdevelo": POOL_DEVELOPER,
-    "whoisyour": POOL_DEVELOPER,
+    "who is your developer": POOL_DEVELOPER,
+    "who is your": POOL_DEVELOPER,
 
-    "whatislife": [
+    "what is life": [
         "Life is what happens while you are busy writing other code.",
         "To me, life is a series of inputs and outputs. Make them count."
     ],
@@ -211,38 +214,40 @@ social_responses = {
         "Don't stay in bed unless you can make money in bed. Let's start productivity!"
     ],
 
-    "holdon": POOL_WAIT,
+    "hold on": POOL_WAIT,
     "wait": POOL_WAIT,
-    "bequiet": POOL_WAIT,
-    "shutup": POOL_WAIT,
+    "be quiet": POOL_WAIT,
+    "shut up": POOL_WAIT,
 
-    "thankyou": ["You're welcome, boss!", "Anytime, Shahbaz.", "Glad I could help!"],
+    "thank you": ["You're welcome, boss!", "Anytime, Shahbaz.", "Glad I could help!"],
     "bye": ["Goodbye Shahbaz!", "See you later, boss.", "Signing off. Have a great day!"],
 }
 
-def get_social_response(command):
-    # Standardize
-    clean_cmd = command.lower().replace(" ", "").replace("?", "").replace("!", "").replace("'", "")
+_FEELING = r"\bi am (?:(?:feeling|doing|so|very|really) )*"
 
-    # --- Priority Matching ---
-    if "iam" in clean_cmd:
-        if any(w in clean_cmd for w in ["good", "fine", "great", "well", "happy"]):
-            return random.choice(POOL_IAM_GOOD)
-        if any(w in clean_cmd for w in ["sad", "notgood", "down", "nothappy"]):
-            return random.choice(POOL_IAM_SAD)
-        if any(w in clean_cmd for w in ["tired", "lazy", "exhausted"]):
-            return random.choice(POOL_IAM_TIRED)
-    if "greet" in clean_cmd or "great" in clean_cmd:
+
+def get_social_response(command):
+    text = command.lower().replace("\u2019", "'")
+    text = re.sub(r"\bi'?m\b", "i am", text).replace("'", "")
+    text = " ".join(re.sub(r"[^a-z0-9 ]", " ", text).split())
+
+    # Feelings first; negatives before positives so "not good" is not "good".
+    for words, pool in (
+        (r"(?:not (?:good|fine|great|well|happy|okay)|sad|down|unwell)", POOL_IAM_SAD),
+        (r"(?:tired|lazy|exhausted)", POOL_IAM_TIRED),
+        (r"(?:good|fine|great|well|happy)", POOL_IAM_GOOD),
+    ):
+        if re.search(_FEELING + words + r"\b", text):
+            return random.choice(pool)
+
+    if re.search(r"\bbetter\b.*\b(?:gpt|chatgpt|chat gpt)\b", text):
+        return random.choice(POOL_COMPETITION)
+    if re.search(r"\bgreet\b", text):
         return random.choice(POOL_GREET_AUDIENCE)
 
-    if "better" in clean_cmd and ("gpt" in clean_cmd or "chat" in clean_cmd):
-        return random.choice(POOL_COMPETITION)
-    # Check for direct matches or keywords in order
-    # Longer keys are checked first automatically if we sort by length
-    sorted_keys = sorted(social_responses.keys(), key=len, reverse=True)
-
-    for key in sorted_keys:
-        if key in clean_cmd:
+    # Longest phrase wins; only whole words match ("this" is not "hi").
+    for key in sorted(social_responses, key=len, reverse=True):
+        if re.search(rf"\b{re.escape(key)}\b", text):
             return random.choice(social_responses[key])
-    
+
     return None

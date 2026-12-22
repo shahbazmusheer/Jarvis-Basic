@@ -1,7 +1,16 @@
 import tkinter as tk
 from PIL import Image, ImageTk, ImageDraw  # Added ImageDraw
+import os
 import queue
+import sys
 import pywinstyles
+
+# PyInstaller unpacks bundled files into sys._MEIPASS.
+BASE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def resource_path(*parts):
+    return os.path.join(BASE_DIR, *parts)
 
 class appUi:
     def __init__(self):
@@ -22,8 +31,8 @@ class appUi:
         self.root.attributes("-alpha", 0.95)
 
         # Assets - Pass specific border colors for Jarvis and Alexa
-        self.jarvis_img = self.load_icon("assets/jarvis.png", (120, 120), border_color="#00FFFF")
-        self.alexa_img = self.load_icon("assets/alexa.png", (120, 120), border_color="#BB86FC")
+        self.jarvis_img = self.load_icon(resource_path("assets", "jarvis.png"), (120, 120), border_color="#00FFFF")
+        self.alexa_img = self.load_icon(resource_path("assets", "alexa.png"), (120, 120), border_color="#BB86FC")
 
         self.chat_history = []
         self.ui_queue = queue.Queue()
@@ -128,6 +137,9 @@ class appUi:
                 msg = self.ui_queue.get_nowait()
                 if msg[0] == "chat":
                     self.update_chat(msg[1], msg[2])
+                elif msg[0] == "exit":
+                    self.root.destroy()
+                    return
                 elif msg[0] == "status":
                     self.status_var.set(msg[1])
         except: pass
@@ -148,4 +160,4 @@ class appUi:
     def move(self, event):
         self.root.geometry(f"+{event.x_root - self.offset_x}+{event.y_root - self.offset_y}")
     def run(self): self.root.mainloop()
-    def exit(self): self.root.destroy()
+    def exit(self): self.ui_queue.put(("exit",))  # safe from any thread

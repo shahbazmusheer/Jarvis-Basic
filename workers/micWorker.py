@@ -1,33 +1,36 @@
-# workers/micWorker.py
 import speech_recognition as sr
-from core.speechEngine import recognizer
-import core.config as config # Import the config
 
-def micWorker(text_queue, stop_event, mic_stop_event, ui):
+import core.config as config
+from core.speechEngine import recognizer
+from core.speechState import should_forward
+
+
+def micWorker(text_queue, stop_event, speech_state, ui):
     with sr.Microphone() as source:
         recognizer.adjust_for_ambient_noise(source, duration=0.1)
-        
+
         while not stop_event.is_set():
-            if mic_stop_event.is_set():
+            if speech_state.is_muted():
+                stop_event.wait(0.1)  # don't spin while the assistant talks
                 continue
             try:
-                ui.update_status("🎙️ Listening...") 
-                audio = recognizer.listen(source, timeout=10, phrase_time_limit=8)
-                
+                ui.update_status("🎙️ Listening...")
+                snapshot = speech_state.snapshot()
+                # A short timeout keeps the "was it speaking?" window small.
+                audio = recognizer.listen(source, timeout=2, phrase_time_limit=8)
+                spoken = speech_state.spoken_since(snapshot)
+                if not all(interruptible for _, interruptible in spoken):
+                    continue
+
                 ui.update_status("⚙️ Recognizing...")
-                text = recognizer.recognize_google(audio, language="en-IN").lower()
-                
-                # --- MODIFIED LOGIC ---
-                # If writing mode is ON, put EVERYTHING in the queue
-                # If writing mode is OFF, only put it if wake words are present
-                if config.WRITING_MODE or any(w in text for w in ["jarvis", "alexa", "help", "use"]):
-                    isAlexa = "alexa" in text
-                    ui.update_heard(text, isAlexa)
+                text = recognizer.recognize_google(audio, language="en-IN")
+
+                if should_forward(text, config.WRITING_MODE, spoken):
+                    ui.update_heard(text, "alexa" in text.lower())
                     text_queue.put(text)
-                
-            except sr.WaitTimeoutError:
-                continue
-            except sr.UnknownValueError:
+
+            except (sr.WaitTimeoutError, sr.UnknownValueError):
                 continue
             except Exception as e:
                 ui.update_status(" Error:- " + str(e))
+                stop_event.wait(1)
