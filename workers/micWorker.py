@@ -1,6 +1,7 @@
 import speech_recognition as sr
 
 import core.config as config
+from core import settings, stt
 from core.speechEngine import recognizer
 from core.speechState import should_forward
 
@@ -23,14 +24,15 @@ def micWorker(text_queue, stop_event, speech_state, ui):
                     continue
 
                 ui.update_status("⚙️ Recognizing...")
-                text = recognizer.recognize_google(audio, language="en-IN")
+                text = stt.transcribe(audio, recognizer)
 
-                if should_forward(text, config.WRITING_MODE, spoken):
-                    ui.update_heard(text, "alexa" in text.lower())
+                if text and should_forward(text, config.WRITING_MODE, spoken):
+                    current = settings.get()
+                    ui.update_heard(text, current.profile(current.speaker_for(text)))
                     text_queue.put(text)
 
             except (sr.WaitTimeoutError, sr.UnknownValueError):
                 continue
             except Exception as e:
                 ui.update_status(" Error:- " + str(e))
-                stop_event.wait(1)
+                stop_event.wait(3)

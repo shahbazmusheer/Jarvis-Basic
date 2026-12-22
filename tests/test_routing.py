@@ -5,6 +5,8 @@ from unittest.mock import MagicMock, patch
 
 import core.config as config
 from commands import commandHandlers, commandRouter
+from core import settings
+from core.memory import HashEmbedder, MemoryStore
 from data import socialData
 from workers import processorWorker
 
@@ -28,6 +30,9 @@ class Base(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         commandRouter.cancel_pending()
+        settings.use(settings.Settings())
+        commandRouter._memory = MemoryStore(":memory:", HashEmbedder())
+        self.addCleanup(setattr, commandRouter, "_memory", None)
         config.WRITING_MODE = False
         self.responses = queue.Queue()
 
@@ -37,7 +42,7 @@ class Base(unittest.TestCase):
         return patcher.start()
 
     def route(self, command):
-        commandRouter.routeCommand(command, False, self.responses)
+        commandRouter.routeCommand(command, "jarvis", self.responses)
         return [r["text"] for r in drain(self.responses)]
 
 
@@ -104,7 +109,11 @@ class RoutingTests(Base):
         self.assertIn("current time", self.route("can you what time is it")[0])
         self.assertIn("current time", self.route("what is the time please")[0])
 
+    def test_news_is_off_by_default(self):
+        self.assertIn("switched off", self.route("news")[0])
+
     def test_news_without_key(self):
+        settings.use(settings.Settings(online_info=True))
         self.assertEqual(self.route("tell me the latest news"), ["API key not configured."])
 
 

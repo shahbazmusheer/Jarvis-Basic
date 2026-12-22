@@ -1,0 +1,4 @@
+# Only for the optional online features (off by default).
+-r requirements.txt
+requests>=2.31,<3
+google-genai>=1.0,<4

@@ -1,10 +1,11 @@
+# Everything needed to run fully offline.
 SpeechRecognition>=3.10,<4
+vosk>=0.3.45,<0.4
 pyttsx3>=2.90,<3
 PyAudio>=0.2.13,<0.3
-requests>=2.31,<3
-google-genai>=1.0,<4
-pywinstyles>=1.8,<2
+fastembed>=0.7,<1
 python-dotenv>=1.0,<2
 Pillow>=10,<14
 pyautogui>=0.9.54,<1
 pyperclip>=1.8,<2
+pywinstyles>=1.8,<2
