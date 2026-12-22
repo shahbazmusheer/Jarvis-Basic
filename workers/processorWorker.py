@@ -3,7 +3,7 @@ import queue
 import core.config as config
 from commands.commandHandlers import handle_write, say
 from commands.commandRouter import cancel_pending, routeCommand
-from core import commandText
+from core import commandText, settings
 
 
 def _clear(response_queue):
@@ -19,16 +19,17 @@ def _clear(response_queue):
 def processCommand(command, response_queue, interrupt_event, ui):
     """Handle one recognised phrase. Returns False when the app should exit."""
     lowered = commandText.normalize(command)
-    isAlexa = "alexa" in lowered
+    current = settings.get()
+    speaker = current.profile(current.speaker_for(lowered)).id
 
     if config.WRITING_MODE:
         if commandText.has_wake_word(lowered) and commandText.matches(commandText.STOP_WRITING, lowered):
             config.WRITING_MODE = False
             ui.update_status("✅ Normal Mode")
-            say(response_queue, "Leaving writing mode, boss. Back to normal.", isAlexa)
+            say(response_queue, "Leaving writing mode, boss. Back to normal.", speaker)
         else:
             ui.update_status("✍️ Writing...")
-            handle_write(command, False, response_queue)  # keep the dictation as heard
+            handle_write(command, speaker, response_queue)  # keep the dictation as heard
         return True
 
     if not commandText.has_wake_word(lowered):
@@ -38,7 +39,7 @@ def processCommand(command, response_queue, interrupt_event, ui):
         cancel_pending()
         config.WRITING_MODE = True
         ui.update_status("📝 Writing Mode")
-        say(response_queue, "Writing mode enabled. I will type everything you say.", isAlexa)
+        say(response_queue, "Writing mode enabled. I will type everything you say.", speaker)
     elif commandText.matches(commandText.STOP, lowered):
         cancel_pending()
         _clear(response_queue)
@@ -48,11 +49,11 @@ def processCommand(command, response_queue, interrupt_event, ui):
         _clear(response_queue)
         interrupt_event.set()
         # The TTS worker closes the window after it has said this.
-        response_queue.put({"text": "Goodbye Boss!", "isAlexa": isAlexa,
+        response_queue.put({"text": "Goodbye Boss!", "speaker": speaker,
                             "micAccess": False, "exit": True})
         return False
     else:
-        routeCommand(commandText.strip_wake_words(lowered), isAlexa, response_queue)
+        routeCommand(commandText.strip_wake_words(lowered), speaker, response_queue)
     return True
 
 

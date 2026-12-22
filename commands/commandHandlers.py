@@ -5,41 +5,45 @@ import webbrowser
 from datetime import datetime
 from urllib.parse import quote_plus
 
+from core import settings
 from data.appData import apps
 from data.musicData import songs
 
 
-def say(response_queue, text, isAlexa, interruptible=False):
+OFFLINE_MESSAGE = "Online information is switched off. You can turn it on in settings."
+
+
+def say(response_queue, text, speaker, interruptible=False):
     """Queue a spoken reply. `interruptible` keeps the mic open for "stop"."""
-    response_queue.put({"text": text, "isAlexa": isAlexa, "micAccess": interruptible})
+    response_queue.put({"text": text, "speaker": speaker, "micAccess": interruptible})
 
 
 def _google(query):
     webbrowser.open(f"https://www.google.com/search?q={quote_plus(query)}")
 
 
-def handle_open(name, isAlexa, response_queue):
+def handle_open(name, speaker, response_queue):
     if not name:
-        say(response_queue, "What should I open?", isAlexa)
+        say(response_queue, "What should I open?", speaker)
         return
 
     app = apps.get(name.replace(" ", ""))
     if not app:
         # Never guess a domain from speech: it could belong to anyone.
-        say(response_queue, f"I don't know {name}. Searching for it.", isAlexa)
+        say(response_queue, f"I don't know {name}. Searching for it.", speaker)
         _google(name)
         return
 
-    say(response_queue, f"Opening {name}", isAlexa)
+    say(response_queue, f"Opening {name}", speaker)
     # The target comes from our own list, never from speech.
     target = os.path.expandvars(app["open"])
     subprocess.Popen(f'start "" "{target}"', shell=True)
 
 
-def handle_close(name, isAlexa, response_queue):
+def handle_close(name, speaker, response_queue):
     app = apps.get(name.replace(" ", ""))
     if not app:
-        say(response_queue, f"I couldn't find {name or 'that'} in my list.", isAlexa)
+        say(response_queue, f"I couldn't find {name or 'that'} in my list.", speaker)
         return
 
     process_name = app["close"]
@@ -55,28 +59,28 @@ def handle_close(name, isAlexa, response_queue):
         closed = subprocess.run(args, capture_output=True, timeout=10).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         closed = False
-    say(response_queue, f"Closing {name}" if closed else f"I couldn't close {name}.", isAlexa)
+    say(response_queue, f"Closing {name}" if closed else f"I couldn't close {name}.", speaker)
 
 
-def handle_play(name, isAlexa, response_queue):
+def handle_play(name, speaker, response_queue):
     if not name:
-        say(response_queue, "What should I play?", isAlexa)
+        say(response_queue, "What should I play?", speaker)
         return
 
     url = songs.get(name.replace(" ", ""))
     if url:
-        say(response_queue, f"Playing {name}", isAlexa)
+        say(response_queue, f"Playing {name}", speaker)
         webbrowser.open(url)
     else:
-        say(response_queue, f"Searching for {name} on YouTube", isAlexa)
+        say(response_queue, f"Searching for {name} on YouTube", speaker)
         webbrowser.open(f"https://www.youtube.com/results?search_query={quote_plus(name)}")
 
 
-def handle_search(query, isAlexa, response_queue):
+def handle_search(query, speaker, response_queue):
     if not query:
-        say(response_queue, "Please specify what to search for.", isAlexa)
+        say(response_queue, "Please specify what to search for.", speaker)
         return
-    say(response_queue, f"Searching for {query}", isAlexa)
+    say(response_queue, f"Searching for {query}", speaker)
     _google(query)
 
 
@@ -90,16 +94,19 @@ POWER_ACTIONS = {
 }
 
 
-def handle_system(action, isAlexa, response_queue):
+def handle_system(action, speaker, response_queue):
     message, script = POWER_ACTIONS[action]
-    say(response_queue, message, isAlexa)
+    say(response_queue, message, speaker)
     subprocess.Popen(["powershell", "-NoProfile", "-Command", script])
 
 
-def handle_news(isAlexa, response_queue):
+def handle_news(speaker, response_queue):
+    if not settings.get().online_info:
+        say(response_queue, OFFLINE_MESSAGE, speaker)
+        return
     api_key = os.getenv("NEWS_API_KEY")
     if not api_key:
-        say(response_queue, "API key not configured.", isAlexa)
+        say(response_queue, "API key not configured.", speaker)
         return
     try:
         import requests
@@ -114,21 +121,21 @@ def handle_news(isAlexa, response_queue):
     except Exception as e:
         # Log the type only: the message can contain the URL with the API key.
         print(f"News request failed: {type(e).__name__}")
-        say(response_queue, "Failed to fetch news.", isAlexa)
+        say(response_queue, "Failed to fetch news.", speaker)
         return
 
     if not titles:
-        say(response_queue, "I found no news right now.", isAlexa)
+        say(response_queue, "I found no news right now.", speaker)
     for title in titles:
-        say(response_queue, title, isAlexa, interruptible=True)
+        say(response_queue, title, speaker, interruptible=True)
 
 
-def handle_time(isAlexa, response_queue):
+def handle_time(speaker, response_queue):
     now = datetime.now().strftime("%H:%M")
-    say(response_queue, f"The current time is {now}", isAlexa)
+    say(response_queue, f"The current time is {now}", speaker)
 
 
-def handle_write(text, isAlexa, response_queue):
+def handle_write(text, speaker, response_queue):
     """Types the dictated text into the focused window."""
     if not text.strip():
         return

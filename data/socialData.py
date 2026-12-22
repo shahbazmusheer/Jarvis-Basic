@@ -226,7 +226,7 @@ social_responses = {
 _FEELING = r"\bi am (?:(?:feeling|doing|so|very|really) )*"
 
 
-def get_social_response(command):
+def get_social_response(command, strict=False):
     text = command.lower().replace("\u2019", "'")
     text = re.sub(r"\bi'?m\b", "i am", text).replace("'", "")
     text = " ".join(re.sub(r"[^a-z0-9 ]", " ", text).split())
@@ -247,6 +247,8 @@ def get_social_response(command):
 
     # Longest phrase wins; only whole words match ("this" is not "hi").
     for key in sorted(social_responses, key=len, reverse=True):
+        if strict and len(text) > len(key) + 12:
+            continue  # the phrase is mostly about something else
         if re.search(rf"\b{re.escape(key)}\b", text):
             return random.choice(social_responses[key])
 

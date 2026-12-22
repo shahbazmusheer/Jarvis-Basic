@@ -1,2 +1,2 @@
--r requirements.txt
+-r requirements-online.txt
 pyinstaller>=6.0,<7
